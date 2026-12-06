@@ -10,6 +10,7 @@ const rangeSelect = document.querySelector("#chart-range-monitor");
 const rangeForm = document.querySelector("#monitoring-date-form");
 const rangeMessage = document.querySelector("#monitoring-range-message");
 let dataMode = "simulation";
+let dashboardChartRefreshTimer;
 
 function getChartScale(samples, key) {
   const defaults = chartScaleDefaults[key];
@@ -146,15 +147,27 @@ function initializeCustomRange() {
   from.addEventListener("change", () => { to.min = from.value; });
 }
 
-export async function initializeMonitoring() {
-  const chart = document.querySelector('[data-chart="monitoring"]');
+export async function initializeDashboardChart() {
   const dashboardChart = document.querySelector('[data-chart="dashboard"]');
+  if (!dashboardChart) return;
+
+  const history = await getHistory();
+  renderChart(history.slice().reverse(), dashboardChart);
+  if (dashboardChartRefreshTimer) return;
+
+  dashboardChartRefreshTimer = window.setInterval(async () => {
+    try {
+      const recentReadings = await getHistory();
+      renderChart(recentReadings.slice().reverse(), dashboardChart);
+    } catch (error) {
+      console.error("Gagal memperbarui grafik dashboard.", error);
+    }
+  }, 30_000);
+}
+
+export async function initializeMonitoring() {
   const health = await getHealth();
   dataMode = health.dataMode;
-  const history = await getHistory();
-  if (dashboardChart) {
-    renderChart(history.slice().reverse(), dashboardChart);
-  }
 
   initializeCustomRange();
   rangeSelect.addEventListener("change", () => {
@@ -184,19 +197,14 @@ export async function initializeMonitoring() {
   await loadTrend(period.from, period.to, period.label);
 
   window.setInterval(async () => {
-    try {
-      const recentReadings = await getHistory();
-      if (dashboardChart) renderChart(recentReadings.slice().reverse(), dashboardChart);
-      if (rangeSelect.value === "custom") {
-        const from = document.querySelector("#monitoring-date-from").value;
-        const to = document.querySelector("#monitoring-date-to").value;
-        if (from && to) await loadTrend(from, to, "Rentang tanggal");
-      } else {
-        const selectedPeriod = getPresetRange(rangeSelect.value);
-        await loadTrend(selectedPeriod.from, selectedPeriod.to, selectedPeriod.label);
-      }
-    } catch (error) {
-      console.error("Gagal memperbarui data monitoring.", error);
+    if (rangeSelect.value === "custom") {
+      const from = document.querySelector("#monitoring-date-from").value;
+      const to = document.querySelector("#monitoring-date-to").value;
+      if (from && to) await loadTrend(from, to, "Rentang tanggal");
+      return;
     }
+
+    const selectedPeriod = getPresetRange(rangeSelect.value);
+    await loadTrend(selectedPeriod.from, selectedPeriod.to, selectedPeriod.label);
   }, 30_000);
 }

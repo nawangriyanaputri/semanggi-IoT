@@ -2,8 +2,10 @@ import { getHealth } from "./api.js";
 import { initializeAiAnalysis } from "./features/ai-analysis.js";
 import { initializeDashboard } from "./features/dashboard.js";
 import { initializeHistory } from "./features/history.js";
-import { initializeMonitoring } from "./features/monitoring.js";
+import { initializeDashboardChart, initializeMonitoring } from "./features/monitoring.js";
 import { initializeSettings } from "./features/settings.js";
+
+let settingsInitialization;
 
 const labels = {
   dashboard: "Dashboard",
@@ -16,9 +18,15 @@ const labels = {
 function initializeNavigation() {
   const navItems = [...document.querySelectorAll(".nav-item")];
   const views = [...document.querySelectorAll(".view")];
+  const initializers = {
+    monitoring: initializeMonitoring,
+    history: initializeHistory
+  };
+  const initializedViews = new Set();
+  const initializingViews = new Set();
 
   navItems.forEach(item => {
-    item.addEventListener("click", () => {
+    item.addEventListener("click", async () => {
       const view = item.dataset.view;
       navItems.forEach(nav => {
         const active = nav === item;
@@ -29,6 +37,23 @@ function initializeNavigation() {
       views.forEach(panel => { panel.hidden = panel.id !== `view-${view}`; });
       document.querySelector("#breadcrumb").textContent = labels[view];
       document.querySelector("#save-message").textContent = "";
+
+      const initializeView = initializers[view];
+      if (!initializeView || initializedViews.has(view) || initializingViews.has(view)) return;
+      initializingViews.add(view);
+      try {
+        await settingsInitialization;
+        await initializeView();
+        initializedViews.add(view);
+        document.querySelector("#api-error").hidden = true;
+      } catch (error) {
+        console.error(`Gagal memuat fitur ${labels[view]}.`, error);
+        const message = document.querySelector("#api-error");
+        message.textContent = `Fitur ${labels[view]} belum dapat dimuat: ${error.message}. Pilih menu lagi untuk mencoba kembali.`;
+        message.hidden = false;
+      } finally {
+        initializingViews.delete(view);
+      }
     });
   });
 }
@@ -109,12 +134,12 @@ async function initializeApp() {
   initializeDates();
 
   try {
-    await initializeSettings();
+    settingsInitialization = initializeSettings();
+    await settingsInitialization;
     await Promise.all([
       initializeDashboard(),
-      initializeMonitoring(),
-      initializeAiAnalysis(),
-      initializeHistory()
+      initializeDashboardChart(),
+      initializeAiAnalysis()
     ]);
     await refreshApiStatus();
     window.setInterval(refreshApiStatus, 15_000);
